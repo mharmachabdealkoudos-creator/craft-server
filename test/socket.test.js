@@ -94,13 +94,18 @@ test('لاعب ضيف ينضم ويستقبل welcome مع قائمة اللاع
   }
 });
 
-test('لاعب ثانٍ يرى انضمام الأول ويستقبل تعديل البلوك', async () => {
+test('لاعب ثانٍ يرى الأول في قائمة اللاعبين ويستقبل تعديل البلوك', async () => {
   const a = await connect({ username: 'Builder_A', mode: 'guest' });
   const b = await connect({ username: 'Builder_B', mode: 'guest' });
   try {
     await waitFor(a, (d) => d.type === 'welcome', 'welcome A');
-    const join = await waitFor(b, (d) => d.type === 'join' && d.name === 'Builder_A', 'join A');
-    assert.equal(join.name, 'Builder_A');
+    const welcomeB = await waitFor(b, (d) => d.type === 'welcome', 'welcome B');
+    assert.ok(
+      welcomeB.players.some((p) => p.name === 'Builder_A'),
+      'اللاعب الثاني يجب أن يرى الأول في قائمة اللاعبين'
+    );
+    const joinB = await waitFor(a, (d) => d.type === 'join' && d.name === 'Builder_B', 'join B');
+    assert.equal(joinB.name, 'Builder_B');
 
     const placed = waitFor(b, (d) => d.type === 'block' && d.y === 42, 'block broadcast');
     a.emit('game:data', { type: 'block', x: 3, y: 42, z: -7, action: 'place', blockType: 'stone' });
