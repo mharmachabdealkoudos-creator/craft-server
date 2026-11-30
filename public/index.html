@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>مكعباتي كرافت — سيرفر اللعبة</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; color: #e8eef7;
+    font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", system-ui, sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+  /* ---------- شاشة الدخول ---------- */
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 30% 20%, #1d3b2a, #0b1220 70%); z-index: 30; padding: 16px; }
+  #menu.hidden { display: none; }
+  .card { width: min(420px, 100%); background: rgba(17, 26, 38, .92); border: 1px solid #27405c;
+    border-radius: 18px; padding: 26px 24px; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+  .card h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: .5px; }
+  .card h1 span { color: #6dd36d; }
+  .card p.sub { margin: 0 0 18px; color: #93a4b8; font-size: 13px; line-height: 1.7; }
+  label { display: block; font-size: 12px; color: #9fb0c4; margin: 12px 0 6px; }
+  input { width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid #2c4560;
+    background: #0e1723; color: #e8eef7; font-size: 15px; outline: none; font-family: inherit; }
+  input:focus { border-color: #4b9dff; }
+  .row { display: flex; gap: 8px; margin-top: 16px; }
+  button { flex: 1; padding: 11px 12px; border-radius: 10px; border: 1px solid #2c4560;
+    background: #16243a; color: #e8eef7; font-size: 14px; font-weight: 600; cursor: pointer;
+    font-family: inherit; transition: .15s; }
+  button:hover:not(:disabled) { background: #1f3450; border-color: #4b9dff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: #2e8b46; border-color: #3fae59; }
+  button.primary:hover:not(:disabled) { background: #37a153; }
+  button.guest { background: #3a2c14; border-color: #6b5220; }
+  button.guest:hover:not(:disabled) { background: #4b3919; }
+  #menuError { color: #ff8a8a; font-size: 13px; min-height: 18px; margin-top: 12px; text-align: center; }
+  #menuStatus { color: #7fd68b; font-size: 13px; min-height: 18px; margin-top: 6px; text-align: center; }
+
+  /* ---------- واجهة اللعب ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #hud.hidden { display: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+    color: #fff; text-align: center; line-height: 22px; font-size: 20px; text-shadow: 0 0 4px #000; opacity: .85; }
+  #hotbar { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; padding: 8px; border-radius: 12px; background: rgba(10,16,26,.72);
+    border: 1px solid #24374e; pointer-events: auto; }
+  .slot { width: 52px; height: 52px; border-radius: 8px; border: 2px solid #2c4560; background: #101a26;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+    color: #cfdcea; font-size: 11px; gap: 3px; user-select: none; }
+  .slot.active { border-color: #6dd36d; box-shadow: 0 0 0 2px rgba(109,211,109,.25); }
+  .slot .sw { width: 20px; height: 20px; border-radius: 4px; }
+  #players { position: absolute; top: 14px; left: 14px; background: rgba(10,16,26,.72);
+    border: 1px solid #24374e; border-radius: 10px; padding: 10px 12px; font-size: 12px; min-width: 130px; }
+  #players b { color: #6dd36d; display: block; margin-bottom: 6px; font-size: 12px; }
+  #players div { color: #b9c8d8; line-height: 1.7; }
+  #chatLog { position: absolute; bottom: 92px; right: 16px; width: min(360px, 60vw);
+    display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+  .msg { background: rgba(10,16,26,.72); border: 1px solid #24374e; border-radius: 8px;
+    padding: 6px 10px; color: #dbe6f2; word-break: break-word; }
+  .msg b { color: #6dd36d; }
+  .msg.sys { color: #9fb0c4; font-style: italic; }
+  #chatForm { position: absolute; bottom: 60px; right: 16px; width: min(360px, 60vw); display: none; }
+  #chatForm.open { display: block; }
+  #chatInput { pointer-events: auto; }
+  #hint { position: absolute; top: 14px; right: 14px; font-size: 11.5px; color: #a9bacd;
+    background: rgba(10,16,26,.7); border: 1px solid #24374e; border-radius: 10px; padding: 8px 12px;
+    max-width: 300px; line-height: 1.8; }
+  #locked { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(6,10,16,.6); pointer-events: auto; }
+  #locked.show { display: flex; }
+  #locked div { background: rgba(17,26,38,.95); border: 1px solid #27405c; border-radius: 14px;
+    padding: 22px 28px; text-align: center; font-size: 15px; line-height: 1.9; }
+  #locked span { color: #6dd36d; font-weight: 700; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="crosshair">✛</div>
+  <div id="players"><b>اللاعبون المتصلون</b><div id="playerList">—</div></div>
+  <div id="hint">
+    WASD حركة • Space قفز • Shift جري<br />
+    زر أيسر يكسر • زر أيمن يبني<br />
+    1-7 اختيار البلوك • F طيران • T دردشة
+  </div>
+  <div id="chatLog"></div>
+  <div id="chatForm"><input id="chatInput" maxlength="200" placeholder="اكتب رسالة ثم Enter…" /></div>
+  <div id="hotbar"></div>
+  <div id="locked"><div>انقر في أي مكان لتثبيت المؤشر<br /><span>ثم استخدم WASD للحركة</span></div></div>
+</div>
+
+<div id="menu">
+  <div class="card">
+    <h1>مكعباتي <span>كرافت</span></h1>
+    <p class="sub">سيرفر بناء مفتوح — عالَم مكعبات مشترك، أي بلوك تكسره أو تبنيه يظهر لكل اللاعبين فوراً.</p>
+    <label for="username">اسم المستخدم (3-16 حرفاً إنجليزياً/رقماً)</label>
+    <input id="username" maxlength="16" placeholder="Steve_99" autocomplete="username" />
+    <label for="password">كلمة المرور (8 أحرف على الأقل — للحساب المسجّل فقط)</label>
+    <input id="password" type="password" maxlength="72" placeholder="••••••••" autocomplete="current-password" />
+    <div class="row">
+      <button class="primary" data-mode="login">دخول</button>
+      <button data-mode="register">إنشاء حساب</button>
+    </div>
+    <div class="row">
+      <button class="guest" data-mode="guest">دخول كضيف</button>
+    </div>
+    <div id="menuError"></div>
+    <div id="menuStatus"></div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/game.mjs"></script>
+</body>
+</html>
