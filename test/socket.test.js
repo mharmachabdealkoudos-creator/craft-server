@@ -37,6 +37,9 @@ function startServer() {
 function connect(auth) {
   return new Promise((resolve, reject) => {
     const socket = io(BASE, { auth, transports: ['websocket'], reconnection: false });
+    // تجميع كل الرسائل من لحظة الاتصال لتفادي سباق وصول welcome قبل المستمع
+    socket.received = [];
+    socket.on('game:data', (data) => socket.received.push(data));
     const timer = setTimeout(() => reject(new Error('connect timeout')), 8000);
     socket.on('connect', () => {
       clearTimeout(timer);
@@ -49,8 +52,13 @@ function connect(auth) {
   });
 }
 
-/** ينتظر أول رسالة game:data تحقق الشرط. */
+/** ينتظر أول رسالة game:data تحقق الشرط (يفحص ما وصل مسبقاً أولاً). */
 function waitFor(socket, predicate, label, timeout = 6000) {
+  const bufferedIndex = socket.received.findIndex(predicate);
+  if (bufferedIndex !== -1) {
+    const [found] = socket.received.splice(bufferedIndex, 1);
+    return Promise.resolve(found);
+  }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.off('game:data', handler);
