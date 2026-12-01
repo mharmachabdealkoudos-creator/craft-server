@@ -50,7 +50,8 @@
     border: 1px solid #24374e; pointer-events: auto; }
   .slot { width: 52px; height: 52px; border-radius: 8px; border: 2px solid #2c4560; background: #101a26;
     display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
-    color: #cfdcea; font-size: 11px; gap: 3px; user-select: none; }
+    color: #cfdcea; font-size: 11px; gap: 3px; user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .slot.active { border-color: #6dd36d; box-shadow: 0 0 0 2px rgba(109,211,109,.25); }
   .slot .sw { width: 20px; height: 20px; border-radius: 4px; }
   #players { position: absolute; top: 14px; left: 14px; background: rgba(10,16,26,.72);
@@ -81,7 +82,8 @@
   #touch.hidden { display: none; }
   #stick { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(88px + env(safe-area-inset-bottom));
     width: 124px; height: 124px; border-radius: 50%; background: rgba(10,16,26,.42);
-    border: 2px solid rgba(120,160,200,.4); pointer-events: auto; touch-action: none; }
+    border: 2px solid rgba(120,160,200,.4); pointer-events: auto; touch-action: none;
+    -webkit-tap-highlight-color: transparent; z-index: 2; }
   #stickKnob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
     border-radius: 50%; background: rgba(140,200,255,.5); border: 2px solid rgba(200,230,255,.75);
     will-change: transform; }
@@ -89,12 +91,14 @@
     display: grid; grid-template-columns: repeat(2, 68px); gap: 10px; pointer-events: auto; }
   #touchPad button { width: 68px; height: 68px; padding: 0; border-radius: 50%; font-size: 13px;
     font-weight: 700; background: rgba(22,36,58,.8); border: 2px solid #2c4560; color: #e8eef7;
-    touch-action: none; user-select: none; -webkit-user-select: none; }
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+    position: relative; z-index: 2; }
   #touchPad button.on { background: #2e8b46; border-color: #3fae59; }
   #touchPad button:active { background: #1f3450; }
   #chatBtn { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(242px + env(safe-area-inset-bottom));
     width: 68px; height: 44px; border-radius: 12px; font-size: 13px; font-weight: 600;
-    background: rgba(22,36,58,.8); border: 2px solid #2c4560; color: #e8eef7; pointer-events: auto; }
+    background: rgba(22,36,58,.8); border: 2px solid #2c4560; color: #e8eef7; pointer-events: auto;
+    -webkit-tap-highlight-color: transparent; touch-action: none; position: absolute; z-index: 2; }
   body.touch #hint, body.touch #locked { display: none !important; }
   body.touch #chatLog { bottom: calc(300px + env(safe-area-inset-bottom)); right: max(14px, env(safe-area-inset-right));
     width: min(300px, 62vw); font-size: 12px; }

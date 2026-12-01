@@ -514,7 +514,8 @@ function buildHotbar() {
     slot.dataset.type = type;
     slot.innerHTML = `<div class="sw" style="background:#${BLOCK_COLORS[type].toString(16).padStart(6, '0')}"></div><div>${i + 1}</div>`;
     slot.title = BLOCK_LABELS[type];
-    slot.addEventListener('click', () => selectType(type));
+    bindTap(slot, () => selectType(type));
+    hotbarEl.appendChild(slot);
   });
 }
 
