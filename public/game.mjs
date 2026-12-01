@@ -266,6 +266,7 @@ const player = {
 const keys = new Set();
 let selectedType = 'grass';
 let pointerLocked = false;
+let jumpQueued = false;
 
 /* اكتشاف الجوال: لمس أو شاشة صغيرة */
 const IS_TOUCH =
@@ -320,6 +321,8 @@ function moveWithCollision(dx, dy, dz) {
 }
 
 function updatePlayer(dt) {
+  const wantJump = keys.has('Space') || jumpQueued;
+  jumpQueued = false;
   const speed = player.fly ? FLY : keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK;
   const sinY = Math.sin(player.yaw);
   const cosY = Math.cos(player.yaw);
@@ -343,13 +346,13 @@ function updatePlayer(dt) {
 
   if (player.fly) {
     let vy = 0;
-    if (keys.has('Space')) vy += speed;
+    if (wantJump) vy += speed;
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) vy -= speed;
     player.vel.y = 0;
     player.onGround = false;
     moveWithCollision(mx * dt, vy * dt, mz * dt);
   } else {
-    if (keys.has('Space') && player.onGround) {
+    if (wantJump && player.onGround) {
       player.vel.y = JUMP_V;
       player.onGround = false;
     }
@@ -370,7 +373,7 @@ function updatePlayer(dt) {
 function pick() {
   camera.updateMatrixWorld();
   raycaster.setFromCamera(CENTER, camera);
-  raycaster.far = REACH;
+  raycaster.far = WANT_TOUCH_UI ? REACH + 3 : REACH;
   const hits = raycaster.intersectObjects(world.allMeshes(), false);
   for (const hit of hits) {
     const block = world.blockAtInstance(hit.object, hit.instanceId);
@@ -512,7 +515,6 @@ function buildHotbar() {
     slot.innerHTML = `<div class="sw" style="background:#${BLOCK_COLORS[type].toString(16).padStart(6, '0')}"></div><div>${i + 1}</div>`;
     slot.title = BLOCK_LABELS[type];
     slot.addEventListener('click', () => selectType(type));
-    hotbarEl.appendChild(slot);
   });
 }
 
@@ -545,7 +547,7 @@ function applyStick(clientX, clientY) {
   const r = stickEl.getBoundingClientRect();
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
-  const max = stickMax();
+  const max = stickMax() || 1;
   let dx = clientX - cx;
   let dy = clientY - cy;
   const dist = Math.hypot(dx, dy) || 1;
@@ -610,33 +612,59 @@ canvas.addEventListener('pointermove', (e) => {
   })
 );
 
-/* أزرار اللمس */
+/* أزرار اللمس — تعمل باللمس والماوس مع ردّ فعل مرئي فوري */
+let lastHintAt = 0;
+
+function reachHint(text) {
+  const now = Date.now();
+  if (now - lastHintAt < 2200) return;
+  lastHintAt = now;
+  addChat(text, 'sys');
+}
+
+function flashButton(btn, ms) {
+  btn.classList.add('on');
+  setTimeout(() => btn.classList.remove('on'), ms || 140);
+}
+
+function runTouchAction(btn, kind) {
+  if (kind !== 'fly') flashButton(btn);
+  if (kind === 'jump') {
+    jumpQueued = true;
+    return;
+  }
+  if (kind === 'break') return breakBlock();
+  if (kind === 'place') return placeBlock();
+  if (kind === 'fly') {
+    player.fly = !player.fly;
+    player.vel.set(0, 0, 0);
+    btn.classList.toggle('on', player.fly);
+    addChat(player.fly ? 'وضع الطيران مُفعّل' : 'وضع الطيران مُطفأ', 'sys');
+  }
+}
+
+function bindTap(el, handler) {
+  let last = 0;
+  const fire = (e) => {
+    if (e && e.cancelable) e.preventDefault();
+    const now = Date.now();
+    if (now - last < 90) return; // نفس اللمسة تصل من أكثر من حدث
+    last = now;
+    handler();
+  };
+  el.addEventListener('pointerdown', fire, { passive: false });
+  el.addEventListener('touchstart', fire, { passive: false });
+  if (!window.PointerEvent) el.addEventListener('click', fire);
+}
+
 document.querySelectorAll('#touchPad button').forEach((btn) => {
   const kind = btn.dataset.touch;
-  btn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (kind === 'jump') {
-      keys.add('Space');
-      return;
-    }
-    if (kind === 'break') return breakBlock();
-    if (kind === 'place') return placeBlock();
-    if (kind === 'fly') {
-      player.fly = !player.fly;
-      player.vel.set(0, 0, 0);
-      btn.classList.toggle('on', player.fly);
-      addChat(player.fly ? 'وضع الطيران مُفعّل' : 'وضع الطيران مُطفأ', 'sys');
-    }
-  });
+  bindTap(btn, () => runTouchAction(btn, kind));
 });
 
-['pointerup', 'pointercancel'].forEach((ev) =>
-  window.addEventListener(ev, () => keys.delete('Space'))
-);
-
 if (chatBtn) {
-  chatBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
+  bindTap(chatBtn, () => {
+    flashButton(chatBtn, 120);
     chatForm.classList.add('open');
     chatInput.focus();
   });
@@ -700,7 +728,10 @@ document.addEventListener('pointerlockchange', () => {
 function breakBlock() {
   if (!connected) return;
   const hit = pick();
-  if (!hit) return;
+  if (!hit) {
+    reachHint('لا يوجد بلوك أمامك — وجّه المؤشر إلى بلوك قريب ثم اضغط كسر');
+    return;
+  }
   world.remove(hit.x, hit.y, hit.z);
   socket.emit('game:data', { type: 'block', action: 'remove', x: hit.x, y: hit.y, z: hit.z });
 }
@@ -708,12 +739,21 @@ function breakBlock() {
 function placeBlock() {
   if (!connected) return;
   const hit = pick();
-  if (!hit) return;
+  if (!hit) {
+    reachHint('لا يوجد مكان للبناء — وجّه المؤشر إلى بلوك قريب');
+    return;
+  }
   const tx = hit.x + Math.round(hit.normal.x);
   const ty = hit.y + Math.round(hit.normal.y);
   const tz = hit.z + Math.round(hit.normal.z);
-  if (ty < 0 || ty > MAX_HEIGHT) return;
-  if (world.get(tx, ty, tz)) return;
+  if (ty < 0 || ty > MAX_HEIGHT) {
+    reachHint('لا يمكن البناء خارج حدود العالم');
+    return;
+  }
+  if (world.get(tx, ty, tz)) {
+    reachHint('هذا المكان مشغول ببلوك آخر');
+    return;
+  }
   // لا تبنِ داخل جسم اللاعب
   const px = player.pos.x;
   const py = player.pos.y;
