@@ -267,6 +267,14 @@ const keys = new Set();
 let selectedType = 'grass';
 let pointerLocked = false;
 
+/* اكتشاف الجوال: لمس أو شاشة صغيرة */
+const IS_TOUCH =
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+  'ontouchstart' in window ||
+  (navigator.maxTouchPoints || 0) > 0;
+const WANT_TOUCH_UI = IS_TOUCH || (window.matchMedia && window.matchMedia('(max-width: 820px)').matches);
+const moveInput = { x: 0, y: 0 }; // x: يمين موجب، y: أمام موجب (من عصا التحكم)
+
 const CENTER = new THREE.Vector2(0, 0);
 const raycaster = new THREE.Raycaster();
 raycaster.far = REACH;
@@ -322,6 +330,10 @@ function updatePlayer(dt) {
   if (keys.has('KeyS')) { mx += sinY; mz += cosY; }
   if (keys.has('KeyD')) { mx += cosY; mz -= sinY; }
   if (keys.has('KeyA')) { mx -= cosY; mz += sinY; }
+
+  /* عصا التحكم على الجوال */
+  if (moveInput.y) { mx -= sinY * moveInput.y; mz -= cosY * moveInput.y; }
+  if (moveInput.x) { mx += cosY * moveInput.x; mz -= sinY * moveInput.x; }
 
   const len = Math.hypot(mx, mz);
   if (len > 0) {
@@ -512,6 +524,125 @@ function selectType(type) {
 }
 
 /* ------------------------------------------------------------------ */
+/* تحكم اللمس (الجوال)                                                */
+/* ------------------------------------------------------------------ */
+const touchEl = document.getElementById('touch');
+const stickEl = document.getElementById('stick');
+const knobEl = document.getElementById('stickKnob');
+const chatBtn = document.getElementById('chatBtn');
+
+if (WANT_TOUCH_UI) document.body.classList.add('touch');
+
+const STICK_RADIUS = 46;
+let stickPointer = null;
+
+function stickMax() {
+  const r = stickEl.getBoundingClientRect();
+  return (r.width || 124) * (STICK_RADIUS / 124);
+}
+
+function applyStick(clientX, clientY) {
+  const r = stickEl.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const max = stickMax();
+  let dx = clientX - cx;
+  let dy = clientY - cy;
+  const dist = Math.hypot(dx, dy) || 1;
+  if (dist > max) {
+    dx = (dx / dist) * max;
+    dy = (dy / dist) * max;
+  }
+  knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  moveInput.x = Math.max(-1, Math.min(1, dx / max));
+  moveInput.y = Math.max(-1, Math.min(1, -dy / max));
+}
+
+function resetStick() {
+  stickPointer = null;
+  knobEl.style.transform = 'translate(0px, 0px)';
+  moveInput.x = 0;
+  moveInput.y = 0;
+}
+
+stickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  stickPointer = e.pointerId;
+  if (stickEl.setPointerCapture) stickEl.setPointerCapture(e.pointerId);
+  applyStick(e.clientX, e.clientY);
+});
+stickEl.addEventListener('pointermove', (e) => {
+  if (stickPointer !== e.pointerId) return;
+  e.preventDefault();
+  applyStick(e.clientX, e.clientY);
+});
+['pointerup', 'pointercancel'].forEach((ev) =>
+  stickEl.addEventListener(ev, (e) => {
+    if (stickPointer === e.pointerId) resetStick();
+  })
+);
+
+/* النظر بالسحب على الشاشة (لمس فقط) */
+let lookId = null;
+let lookX = 0;
+let lookY = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch' || !connected) return;
+  lookId = e.pointerId;
+  lookX = e.clientX;
+  lookY = e.clientY;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'touch' || lookId !== e.pointerId) return;
+  const dx = e.clientX - lookX;
+  const dy = e.clientY - lookY;
+  lookX = e.clientX;
+  lookY = e.clientY;
+  player.yaw -= dx * 0.005;
+  player.pitch -= dy * 0.005;
+  const limit = Math.PI / 2 - 0.02;
+  player.pitch = Math.max(-limit, Math.min(limit, player.pitch));
+});
+['pointerup', 'pointercancel'].forEach((ev) =>
+  canvas.addEventListener(ev, (e) => {
+    if (lookId === e.pointerId) lookId = null;
+  })
+);
+
+/* أزرار اللمس */
+document.querySelectorAll('#touchPad button').forEach((btn) => {
+  const kind = btn.dataset.touch;
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (kind === 'jump') {
+      keys.add('Space');
+      return;
+    }
+    if (kind === 'break') return breakBlock();
+    if (kind === 'place') return placeBlock();
+    if (kind === 'fly') {
+      player.fly = !player.fly;
+      player.vel.set(0, 0, 0);
+      btn.classList.toggle('on', player.fly);
+      addChat(player.fly ? 'وضع الطيران مُفعّل' : 'وضع الطيران مُطفأ', 'sys');
+    }
+  });
+});
+
+['pointerup', 'pointercancel'].forEach((ev) =>
+  window.addEventListener(ev, () => keys.delete('Space'))
+);
+
+if (chatBtn) {
+  chatBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    chatForm.classList.add('open');
+    chatInput.focus();
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* المدخلات                                                           */
 /* ------------------------------------------------------------------ */
 window.addEventListener('keydown', (e) => {
@@ -557,47 +688,61 @@ chatInput.addEventListener('keydown', (e) => {
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 document.addEventListener('pointerlockchange', () => {
+  if (WANT_TOUCH_UI) {
+    pointerLocked = false;
+    lockedEl.classList.remove('show');
+    return;
+  }
   pointerLocked = document.pointerLockElement === canvas;
   lockedEl.classList.toggle('show', !pointerLocked && connected);
 });
 
+function breakBlock() {
+  if (!connected) return;
+  const hit = pick();
+  if (!hit) return;
+  world.remove(hit.x, hit.y, hit.z);
+  socket.emit('game:data', { type: 'block', action: 'remove', x: hit.x, y: hit.y, z: hit.z });
+}
+
+function placeBlock() {
+  if (!connected) return;
+  const hit = pick();
+  if (!hit) return;
+  const tx = hit.x + Math.round(hit.normal.x);
+  const ty = hit.y + Math.round(hit.normal.y);
+  const tz = hit.z + Math.round(hit.normal.z);
+  if (ty < 0 || ty > MAX_HEIGHT) return;
+  if (world.get(tx, ty, tz)) return;
+  // لا تبنِ داخل جسم اللاعب
+  const px = player.pos.x;
+  const py = player.pos.y;
+  const pz = player.pos.z;
+  const inside =
+    tx + 1 > px - HALF_W && tx < px + HALF_W &&
+    ty + 1 > py && ty < py + BODY_H &&
+    tz + 1 > pz - HALF_W && tz < pz + HALF_W;
+  if (inside) return;
+
+  world.set(tx, ty, tz, selectedType);
+  socket.emit('game:data', {
+    type: 'block',
+    action: 'place',
+    x: tx,
+    y: ty,
+    z: tz,
+    blockType: selectedType
+  });
+}
+
 canvas.addEventListener('mousedown', (e) => {
   if (!connected) return;
-  if (!pointerLocked) {
+  if (!pointerLocked && !WANT_TOUCH_UI) {
     canvas.requestPointerLock();
     return;
   }
-  const hit = pick();
-  if (!hit) return;
-
-  if (e.button === 0) {
-    world.remove(hit.x, hit.y, hit.z);
-    socket.emit('game:data', { type: 'block', action: 'remove', x: hit.x, y: hit.y, z: hit.z });
-  } else if (e.button === 2) {
-    const tx = hit.x + Math.round(hit.normal.x);
-    const ty = hit.y + Math.round(hit.normal.y);
-    const tz = hit.z + Math.round(hit.normal.z);
-    if (ty < 0 || ty > MAX_HEIGHT) return;
-    if (world.get(tx, ty, tz)) return;
-    // لا تبنِ داخل جسم اللاعب
-    const px = player.pos.x;
-    const py = player.pos.y;
-    const pz = player.pos.z;
-    const inside =
-      tx + 1 > px - HALF_W && tx < px + HALF_W &&
-      ty + 1 > py && ty < py + BODY_H &&
-      tz + 1 > pz - HALF_W && tz < pz + HALF_W;
-    if (inside) return;
-
-    world.set(tx, ty, tz, selectedType);
-    socket.emit('game:data', {
-      type: 'block',
-      action: 'place',
-      x: tx,
-      y: ty,
-      z: tz,
-      blockType: selectedType
-    });
+  if (e.button === 0) breakBlock();
+  else if (e.button === 2) placeBlock();
   }
 });
 
@@ -672,7 +817,12 @@ function startGame(mode) {
     addChat(`مرحباً <b>${escapeHtml(myName)}</b> — أنت الآن في العالم`, 'sys');
     socket.emit('game:data', { type: 'hello' });
     socket.emit('game:data', { type: 'snapshotRequest' });
-    canvas.requestPointerLock();
+    if (WANT_TOUCH_UI) {
+      touchEl.classList.remove('hidden');
+      lockedEl.classList.remove('show');
+    } else {
+      canvas.requestPointerLock();
+    }
   });
 
   socket.on('connect_error', (err) => {
@@ -817,7 +967,18 @@ window.__mukaabati = {
   get selectedType() {
     return selectedType;
   },
+  get touchUI() {
+    return WANT_TOUCH_UI;
+  },
+  get move() {
+    return { x: moveInput.x, y: moveInput.y };
+  },
+  get menuHidden() {
+    return menu.classList.contains('hidden');
+  },
   selectType,
+  breakBlock,
+  placeBlock,
   setLook(yaw, pitch) {
     player.yaw = yaw;
     player.pitch = pitch;
