@@ -743,7 +743,6 @@ canvas.addEventListener('mousedown', (e) => {
   }
   if (e.button === 0) breakBlock();
   else if (e.button === 2) placeBlock();
-  }
 });
 
 canvas.addEventListener('mousemove', (e) => {
